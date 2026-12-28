@@ -2,9 +2,9 @@ export const A4 = { width: 210, height: 297 };
 export const GAP = 5;
 
 export const SIZES = {
-  45: { name: '大', note: 'はじめての方に', cols: 4, rows: 5 },
-  35: { name: '中', note: '大と小の中間', cols: 5, rows: 7 },
-  25: { name: '小', note: '小さい絵に慣れた方に', cols: 6, rows: 9 },
+  45: { name: '大', note: 'はじめての方におすすめの大きさです。', cols: 4, rows: 5 },
+  35: { name: '中', note: '大と小の中間の大きさです。', cols: 5, rows: 7 },
+  25: { name: '小', note: '小さい絵に慣れた方向けの大きさです。', cols: 6, rows: 9 },
 } as const;
 export type CardSize = keyof typeof SIZES;
 const DEFAULT_SIZE: CardSize = 45;

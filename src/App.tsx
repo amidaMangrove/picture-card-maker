@@ -470,11 +470,12 @@ export function App() {
           <select value={project.size} onChange={(e) => changeSize(Number(e.target.value) as CardSize)}>
             {([45, 35, 25] as const).map((s) => (
               <option key={s} value={s}>
-                {SIZES[s].name} {s}mm角・{perPage(s)}枚({SIZES[s].note})
+                {SIZES[s].name} {s}mm角(1ページ{perPage(s)}枚)
               </option>
             ))}
           </select>
         </label>
+        <p className="hint">{SIZES[project.size].note}</p>
         <label className="check">
           <input
             type="checkbox"
