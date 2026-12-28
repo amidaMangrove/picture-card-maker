@@ -50,6 +50,14 @@ export function imageArea(card: Card): Rect {
   return layout(document.createElement('canvas').getContext('2d')!, card, 1000).area;
 }
 
+/** カード上の文字入力欄の位置と文字の大きさ(カードの一辺に対する割合) */
+export function textBand(card: Card) {
+  const ctx = document.createElement('canvas').getContext('2d')!;
+  const text = card.text.trim() ? card.text : '文字';
+  const { band, font } = layout(ctx, { ...card, text, showText: true }, 1000);
+  return { x: band!.x / 1000, y: band!.y / 1000, w: band!.w / 1000, h: band!.h / 1000, font: font / 1000 };
+}
+
 /** 画面プレビューとPDFの両方で使う、カード1枚の描画 */
 export function drawCard(canvas: HTMLCanvasElement, card: Card, img: HTMLImageElement | null, s: number) {
   canvas.width = s;
