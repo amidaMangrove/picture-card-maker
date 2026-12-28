@@ -40,6 +40,26 @@ export async function save(project: Project) {
   }
 }
 
+/**
+ * 自動保存するタブを1つに限る。ほかのタブが使用中ならonBusyを呼び、
+ * そのタブが閉じられたらonAcquiredを呼ぶ。onAcquiredがfalseを返したら権利を手放す。
+ */
+export function acquireEditor(onAcquired: () => boolean, onBusy: () => void) {
+  if (!navigator.locks) {
+    onAcquired();
+    return;
+  }
+  const hold = () => {
+    if (!onAcquired()) return;
+    return new Promise<void>(() => {}); // タブを閉じるまで保持する
+  };
+  void navigator.locks.request('picture-card-maker', { ifAvailable: true }, (lock) => {
+    if (lock) return hold();
+    onBusy();
+    void navigator.locks.request('picture-card-maker', hold);
+  });
+}
+
 export function download(blob: Blob, name: string) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

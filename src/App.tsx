@@ -19,7 +19,9 @@ import {
   type Project,
 } from './model';
 import { fillZoom, imageArea } from './render';
-import { dateStamp, download, loadSaved, save } from './storage';
+import { acquireEditor, dateStamp, download, loadSaved, save } from './storage';
+
+const HISTORY_LIMIT = 50;
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
@@ -30,6 +32,16 @@ export function App() {
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [saveError, setSaveError] = useState(false);
+  /** 自動保存を止めている理由。保存済みの作業を上書きしないために使う */
+  const [blocked, setBlockedState] = useState<'' | 'otherTab' | 'loadFailed'>('');
+  const blockedRef = useRef(blocked);
+  const setBlocked = (reason: typeof blocked) => {
+    blockedRef.current = reason;
+    setBlockedState(reason);
+  };
+  const history = useRef<Project[]>([]);
+  const lastEdit = useRef({ key: '', time: 0 });
+  const [canUndo, setCanUndo] = useState(false);
   const latest = useRef(project);
   latest.current = project;
   const dirty = useRef(false);
@@ -39,14 +51,28 @@ export function App() {
 
   // 前回の作業を復元してから、自動保存を始める
   useEffect(() => {
-    loadSaved()
-      .then((saved) => saved && setProject(saved))
-      .catch(() => setSaveError(true))
-      .finally(() => setReady(true));
+    const restore = () =>
+      loadSaved()
+        .then((saved) => saved && setProject(saved))
+        .catch(() => setBlocked('loadFailed'))
+        .finally(() => setReady(true));
+    acquireEditor(
+      () => {
+        // 別タブの使用中にこのタブも編集していたら、別タブの作業を上書きしないよう止めたままにする
+        if (dirty.current) return false;
+        setBlocked('');
+        void restore();
+        return true;
+      },
+      () => {
+        setBlocked('otherTab');
+        void restore();
+      },
+    );
   }, []);
 
   const flush = useCallback(() => {
-    if (!dirty.current) return;
+    if (!dirty.current || blockedRef.current) return;
     dirty.current = false;
     save(latest.current).then(
       () => setSaveError(false),
@@ -54,10 +80,47 @@ export function App() {
     );
   }, []);
 
-  const update = useCallback((fn: (p: Project) => Project) => {
+  const apply = useCallback((next: Project) => {
     dirty.current = true;
-    setProject(fn);
+    latest.current = next;
+    setProject(next);
   }, []);
+
+  /** keyが同じ変更が続く間(文字入力やドラッグ)は、まとめて1回分として元に戻せるようにする */
+  const update = useCallback(
+    (fn: (p: Project) => Project, key = '') => {
+      const now = Date.now();
+      const continued = key && key === lastEdit.current.key && now - lastEdit.current.time < 1000;
+      if (!continued) {
+        history.current = [...history.current, latest.current].slice(-HISTORY_LIMIT);
+        setCanUndo(true);
+      }
+      lastEdit.current = { key, time: now };
+      apply(fn(latest.current));
+    },
+    [apply],
+  );
+
+  const undo = useCallback(() => {
+    const previous = history.current.pop();
+    if (!previous) return;
+    lastEdit.current = { key: '', time: 0 };
+    setCanUndo(history.current.length > 0);
+    setSelected((s) => Math.min(s, previous.cards.length - 1));
+    setMessage('');
+    apply(previous);
+  }, [apply]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'z') return;
+      if (e.target instanceof HTMLTextAreaElement) return; // 文字入力中はブラウザの取り消しに任せる
+      e.preventDefault();
+      undo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo]);
 
   useEffect(() => {
     const timer = setTimeout(flush, 400);
@@ -75,8 +138,11 @@ export function App() {
   }, [flush]);
 
   const updateCard = useCallback(
-    (index: number, fn: (c: Card) => Partial<Card>) =>
-      update((p) => ({ ...p, cards: p.cards.map((c, i) => (i === index ? { ...c, ...fn(c) } : c)) })),
+    (index: number, fn: (c: Card) => Partial<Card>, key = '') =>
+      update(
+        (p) => ({ ...p, cards: p.cards.map((c, i) => (i === index ? { ...c, ...fn(c) } : c)) }),
+        key && `${key}-${index}`,
+      ),
     [update],
   );
 
@@ -124,10 +190,14 @@ export function App() {
   const pickFor = useCallback((index: number) => pick(index), [pick]);
   const moveImage = useCallback(
     (index: number, dx: number, dy: number) =>
-      updateCard(index, (c) => ({
-        offsetX: clamp(c.offsetX + dx, -3, 3),
-        offsetY: clamp(c.offsetY + dy, -3, 3),
-      })),
+      updateCard(
+        index,
+        (c) => ({
+          offsetX: clamp(c.offsetX + dx, -3, 3),
+          offsetY: clamp(c.offsetY + dy, -3, 3),
+        }),
+        'move',
+      ),
     [updateCard],
   );
   const dropFiles = useCallback((index: number, files: File[]) => void addFiles(index, files, true), [addFiles]);
@@ -135,7 +205,7 @@ export function App() {
   const n = perPage(project.size);
   const pageCount = project.cards.length / n;
   const card = project.cards[selected] ?? project.cards[0];
-  const set = (patch: Partial<Card>) => updateCard(selected, () => patch);
+  const set = (patch: Partial<Card>, key = '') => updateCard(selected, () => patch, key);
 
   const changeSize = (size: CardSize) => {
     const cards = fitPages(project.cards, size);
@@ -200,6 +270,12 @@ export function App() {
     }
   };
 
+  const discardSaved = () => {
+    if (!confirm('前回の作業データを破棄して、今の画面の内容で自動保存を始めますか?')) return;
+    setBlocked('');
+    update((p) => ({ ...p }));
+  };
+
   const reset = () => {
     if (!confirm('すべてのカードを消して、最初から始めますか?')) return;
     update(newProject);
@@ -213,6 +289,9 @@ export function App() {
       <header>
         <h1>絵カードメーカー</h1>
         <div className="actions">
+          <button type="button" onClick={undo} disabled={!canUndo}>
+            元に戻す
+          </button>
           <button type="button" onClick={() => pick(0, false)}>
             画像をまとめて追加
           </button>
@@ -224,6 +303,19 @@ export function App() {
 
       <div className="status" role="status">
         {(busy || message) && <p>{busy || message}</p>}
+        {blocked === 'otherTab' && (
+          <p className="warn">
+            別のタブで開いているため、このタブの変更は自動保存されません。先に開いたタブで作業してください。
+          </p>
+        )}
+        {blocked === 'loadFailed' && (
+          <p className="warn">
+            前回の作業を読み込めませんでした。上書きを防ぐため、自動保存を止めています。ページを再読み込みしてください。
+            <button type="button" className="link" onClick={discardSaved}>
+              前回の作業を破棄して続ける
+            </button>
+          </p>
+        )}
         {saveError && <p className="warn">自動保存ができません。「作業データを書き出す」で保存してください。</p>}
       </div>
 
@@ -293,7 +385,7 @@ export function App() {
                 max={ZOOM.max}
                 step={0.01}
                 value={card.zoom}
-                onChange={(e) => set({ zoom: Number(e.target.value) })}
+                onChange={(e) => set({ zoom: Number(e.target.value) }, 'zoom')}
               />
             </label>
             <div className="row">
@@ -308,13 +400,15 @@ export function App() {
           </>
         )}
 
+        <p className="hint">1枚に1つの物を。写真は、実際に渡す物を写すと伝わりやすくなります。</p>
+
         <label>
           文字
           <textarea
             rows={2}
             value={card.text}
             placeholder="例: りんご"
-            onChange={(e) => set({ text: e.target.value })}
+            onChange={(e) => set({ text: e.target.value }, 'text')}
           />
         </label>
         <label className="check">
@@ -329,7 +423,7 @@ export function App() {
             max={TEXT_SIZE.max}
             step={0.01}
             value={card.textSize}
-            onChange={(e) => set({ textSize: Number(e.target.value) })}
+            onChange={(e) => set({ textSize: Number(e.target.value) }, 'textSize')}
           />
         </label>
         <fieldset>
@@ -365,7 +459,7 @@ export function App() {
           <button type="button" onClick={duplicate} disabled={isEmpty(card)}>
             カードを複製
           </button>
-          <button type="button" onClick={() => updateCard(selected, newCard)}>
+          <button type="button" onClick={() => updateCard(selected, newCard)} disabled={isEmpty(card)}>
             カードを空にする
           </button>
         </div>
@@ -376,7 +470,7 @@ export function App() {
           <select value={project.size} onChange={(e) => changeSize(Number(e.target.value) as CardSize)}>
             {([45, 35, 25] as const).map((s) => (
               <option key={s} value={s}>
-                {SIZES[s].name} {s}×{s}mm(1ページ{perPage(s)}枚)
+                {SIZES[s].name} {s}mm角・{perPage(s)}枚({SIZES[s].note})
               </option>
             ))}
           </select>
@@ -393,9 +487,21 @@ export function App() {
           空の枠もPDFに入れる
         </label>
 
+        <details>
+          <summary>印刷したあとの作り方</summary>
+          <ol>
+            <li>「実際のサイズ(100%)」で印刷する</li>
+            <li>枠の外側で1枚ずつ切る</li>
+            <li>間を1cm以上空けて並べ、ラミネートする</li>
+            <li>周りに5mmほど余白を残して切り、けがを防ぐため角を丸くする</li>
+            <li>裏に面ファスナーを付ける</li>
+          </ol>
+          <p className="hint">余白の分だけ仕上がりは大きくなります。お使いのブックに合うか、先に1枚で試してください。</p>
+        </details>
+
         <h2>作業データ</h2>
         <p className="hint">
-          作業内容はこのブラウザに自動保存されます。別のPCで続けるときは、書き出したファイルを読み込んでください。
+          作業内容はこのブラウザに自動保存されますが、ブラウザの設定や履歴の削除で消えることがあります。大事なカードは書き出して控えを残してください。別のPCでも読み込めます。
         </p>
         <div className="row">
           <button type="button" onClick={exportData}>
@@ -410,7 +516,7 @@ export function App() {
         </div>
 
         <p className="note">
-          画像はこの端末の中だけで処理し、外部には送信しません。PDFは「実際のサイズ(100%)」で印刷してください。
+          画像はこの端末の中だけで処理し、外部には送信しません。写真はこのブラウザと、書き出したファイルに残ります。共用のPCでは、終わったら「最初から作る」で消し、タブを閉じてください。
         </p>
       </aside>
 

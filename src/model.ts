@@ -2,12 +2,12 @@ export const A4 = { width: 210, height: 297 };
 export const GAP = 5;
 
 export const SIZES = {
-  45: { name: '大', cols: 4, rows: 5 },
-  35: { name: '中', cols: 5, rows: 7 },
-  25: { name: '小', cols: 6, rows: 9 },
+  45: { name: '大', note: 'はじめての方に', cols: 4, rows: 5 },
+  35: { name: '中', note: '大と小の中間', cols: 5, rows: 7 },
+  25: { name: '小', note: '小さい絵に慣れた方に', cols: 6, rows: 9 },
 } as const;
 export type CardSize = keyof typeof SIZES;
-const DEFAULT_SIZE: CardSize = 35;
+const DEFAULT_SIZE: CardSize = 45;
 
 /** 以前の版のサイズで保存されたデータを、対応する大・中・小に置き換える */
 const OLD_SIZES: Record<number, CardSize> = { 60: 45, 50: 35, 40: 25 };

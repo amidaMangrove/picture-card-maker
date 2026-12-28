@@ -74,7 +74,8 @@ aside {
   border-left: 1px solid var(--line);
   font-size: 0.92rem;
 }
-aside label { display: grid; gap: 4px; }
+aside label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+select { width: 100%; }
 aside .check { display: flex; align-items: center; gap: 8px; }
 textarea { width: 100%; resize: vertical; font-size: 1rem; }
 input[type='range'] { width: 100%; accent-color: var(--accent); }
@@ -91,3 +92,7 @@ legend { padding: 0; margin-bottom: 6px; }
   main { padding: 10px; }
   aside { border-left: 0; border-top: 1px solid var(--line); padding: 14px; }
 }
+
+details { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; background: #fff; }
+summary { cursor: pointer; font-weight: bold; }
+ol { margin: 10px 0; padding-left: 1.5em; line-height: 1.6; }
