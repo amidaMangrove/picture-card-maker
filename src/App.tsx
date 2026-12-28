@@ -374,9 +374,9 @@ export function App() {
         <label>
           カードの大きさ
           <select value={project.size} onChange={(e) => changeSize(Number(e.target.value) as CardSize)}>
-            {(Object.keys(SIZES).map(Number) as CardSize[]).map((s) => (
+            {([45, 35, 25] as const).map((s) => (
               <option key={s} value={s}>
-                {s / 10}cm角(1ページ{perPage(s)}枚)
+                {SIZES[s].name} {s}×{s}mm(1ページ{perPage(s)}枚)
               </option>
             ))}
           </select>

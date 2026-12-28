@@ -2,11 +2,15 @@ export const A4 = { width: 210, height: 297 };
 export const GAP = 5;
 
 export const SIZES = {
-  40: { cols: 4, rows: 6 },
-  50: { cols: 3, rows: 5 },
-  60: { cols: 3, rows: 4 },
+  45: { name: '大', cols: 4, rows: 5 },
+  35: { name: '中', cols: 5, rows: 7 },
+  25: { name: '小', cols: 6, rows: 9 },
 } as const;
 export type CardSize = keyof typeof SIZES;
+const DEFAULT_SIZE: CardSize = 35;
+
+/** 以前の版のサイズで保存されたデータを、対応する大・中・小に置き換える */
+const OLD_SIZES: Record<number, CardSize> = { 60: 45, 50: 35, 40: 25 };
 
 export const BORDER_COLORS = [
   { name: '黒', value: '#333333' },
@@ -62,9 +66,9 @@ export const isEmpty = (c: Card) => !c.imageId && !c.text.trim();
 
 export const newProject = (): Project => ({
   version: 1,
-  size: 50,
+  size: DEFAULT_SIZE,
   printEmpty: true,
-  cards: Array.from({ length: perPage(50) }, newCard),
+  cards: Array.from({ length: perPage(DEFAULT_SIZE) }, newCard),
   images: {},
 });
 
@@ -111,10 +115,11 @@ const num = (v: unknown, fallback: number, min: number, max: number) =>
 /** 保存データを検証する。形式が違えば例外を投げる */
 export function parseProject(data: unknown): Project {
   const d = data as Partial<Project> | null;
-  if (!d || d.version !== 1 || !Array.isArray(d.cards) || !d.size || !Object.hasOwn(SIZES, d.size)) {
+  const oldSize = OLD_SIZES[Number(d?.size)];
+  const size = oldSize ?? (Number(d?.size) as CardSize);
+  if (!d || d.version !== 1 || !Array.isArray(d.cards) || !Object.hasOwn(SIZES, size)) {
     throw new Error('絵カードの作業データではありません。');
   }
-  const size = Number(d.size) as CardSize;
   const images = Object.fromEntries(
     Object.entries(d.images ?? {}).filter(([, v]) => typeof v === 'string' && v.startsWith('data:image/')),
   );
@@ -133,5 +138,5 @@ export function parseProject(data: unknown): Project {
       borderColor: BORDER_COLORS.some((b) => b.value === c.borderColor) ? c.borderColor! : base.borderColor,
     };
   });
-  return { version: 1, size, printEmpty: d.printEmpty !== false, cards: fitPages(cards, size, cards.length), images };
+  return { version: 1, size, printEmpty: d.printEmpty !== false, cards: fitPages(cards, size, oldSize ? 1 : cards.length), images };
 }
